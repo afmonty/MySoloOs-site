@@ -1,0 +1,1092 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="description" content="Storycraft Desk — a guided desk for developing and revising a novel. Nothing leaves your browser.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9C%92%3C/text%3E%3C/svg%3E">
+<style>*{box-sizing:border-box}html,body{margin:0;padding:0}</style>
+<script>
+/* Standalone build: no account, no sign-in. Everything is kept in this browser.
+   Shims the claude.use() capability API the hosted build uses, so the app code
+   below is unchanged between the two builds. */
+(function(){
+  var KEY = "storycraft.v1";
+  function read(){ try{ return JSON.parse(localStorage.getItem(KEY)||"{}"); }catch(e){ return {}; } }
+  function write(o){ try{ localStorage.setItem(KEY, JSON.stringify(o)); }catch(e){
+    alert("This browser blocked saving. If you are in a private window, your work will not be kept."); } }
+  function bucket(db,p){ if(!db[p]) db[p]={}; return db[p]; }
+  function snap(rows){ return { docs: rows.map(function(r){ var id=r[0], d=r[1];
+    return { id:id, data:function(){ return JSON.parse(JSON.stringify(d)); } }; }) }; }
+
+  function collection(path){
+    return {
+      doc:function(id){ return {
+        set:async function(d){ var db=read(); bucket(db,path)[id]=JSON.parse(JSON.stringify(d)); write(db); },
+        update:async function(d){ var db=read(); var b=bucket(db,path); b[id]=Object.assign(b[id]||{},d); write(db); },
+        delete:async function(){ var db=read(); delete bucket(db,path)[id]; write(db); },
+        get:async function(){ var d=bucket(read(),path)[id]; return d?{id:id,data:function(){return d;}}:null; }
+      };},
+      where:function(f,op,v){ return { get:async function(){
+        return snap(Object.entries(bucket(read(),path)).filter(function(e){
+          return op==="=="? e[1][f]===v : true; })); } };},
+      get:async function(){ return snap(Object.entries(bucket(read(),path))); }
+    };
+  }
+
+  window.__sc = {
+    dump:function(){ return read(); },
+    load:function(o){ write(o||{}); }
+  };
+  window.claude = { use: async function(n){
+    if(n==="db")   return { collection: collection };
+    if(n==="user") return { id: async function(){ return "local"; } };
+    return null;                       // no sample: the AI read is hidden
+  }};
+})();
+</script>
+</head>
+<body>
+<title>Storycraft Desk</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Spectral:ital,wght@0,400;0,600;1,400&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: fixed left rail of modules, single-question working area, dependency-ordered revision view. Stacks at phone width. */
+:root{
+  --ground:#f6f2e9; --panel:#fffdf8; --rail:#efe9dc;
+  --ink:#1b2430; --soft:#5a6472; --rule:#ddd5c4;
+  --brass:#8a6a2f; --brassdim:#f0e5cd;
+  --now:#1f6f4a; --later:#8a6a2f; --hold:#8d8577; --crit:#9b2f2f;
+  --fd:"Spectral",Georgia,serif; --fu:"Inter",system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --ground:#12161c;--panel:#1a2029;--rail:#161b22;--ink:#e8e3d7;--soft:#9aa3af;--rule:#2b333e;
+  --brass:#d2ab63;--brassdim:#2a2418;--now:#5fc18d;--later:#d2ab63;--hold:#7d8794;--crit:#e2797a;color-scheme:dark}}
+:root[data-theme="dark"]{
+  --ground:#12161c;--panel:#1a2029;--rail:#161b22;--ink:#e8e3d7;--soft:#9aa3af;--rule:#2b333e;
+  --brass:#d2ab63;--brassdim:#2a2418;--now:#5fc18d;--later:#d2ab63;--hold:#7d8794;--crit:#e2797a;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--ground);color:var(--ink);font:400 15px/1.5 var(--fu)}
+a{color:var(--brass)}
+.shell{max-width:1140px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 56px}
+.top{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;border-bottom:1px solid var(--rule);padding-bottom:16px;margin-bottom:22px}
+.brand{font-family:var(--fd);font-weight:600;font-size:1.35rem;letter-spacing:-.01em;margin:0}
+.brand span{color:var(--brass)}
+.proj{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.cols{display:grid;grid-template-columns:232px minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:820px){.cols{grid-template-columns:minmax(0,1fr)}}
+nav{background:var(--rail);border:1px solid var(--rule);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:2px}
+@media(max-width:820px){nav{flex-direction:row;flex-wrap:wrap}}
+nav button{text-align:left;border:none;background:none;color:var(--ink);font:500 .9rem var(--fu);padding:9px 11px;border-radius:6px;cursor:pointer;display:flex;gap:9px;align-items:baseline;width:100%}
+@media(max-width:820px){nav button{width:auto}}
+nav button:hover{background:var(--brassdim)}
+nav button[aria-current="true"]{background:var(--brass);color:var(--panel)}
+:root[data-theme="dark"] nav button[aria-current="true"],:root:not([data-theme="light"]) nav button[aria-current="true"]{color:#12161c}
+nav .n{margin-left:auto;font-size:.74rem;font-variant-numeric:tabular-nums;opacity:.75}
+main{background:var(--panel);border:1px solid var(--rule);border-radius:8px;padding:24px;min-width:0;min-height:380px}
+h2{font-family:var(--fd);font-size:1.3rem;font-weight:600;margin:0 0 3px}
+.lede{color:var(--soft);font-size:.9rem;margin:0 0 20px;max-width:62ch}
+.sect{font-size:.7rem;text-transform:uppercase;letter-spacing:.09em;color:var(--brass);font-weight:700;margin-bottom:7px}
+.q{font-family:var(--fd);font-size:1.12rem;line-height:1.45;margin:0 0 14px;text-wrap:balance}
+textarea{width:100%;min-height:118px;resize:vertical;font:400 .95rem/1.5 var(--fu);color:var(--ink);background:var(--ground);border:1px solid var(--rule);border-radius:6px;padding:11px}
+textarea:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
+.bar{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-top:13px}
+button.b{font:600 .87rem var(--fu);border:1px solid var(--rule);background:var(--ground);color:var(--ink);border-radius:6px;padding:9px 14px;cursor:pointer}
+button.b:hover{border-color:var(--brass)}
+button.p{background:var(--brass);border-color:var(--brass);color:var(--panel)}
+:root[data-theme="dark"] button.p,:root:not([data-theme="light"]) button.p{color:#12161c}
+button.b:disabled{opacity:.45;cursor:default}
+.prog{height:4px;background:var(--rule);border-radius:99px;overflow:hidden;margin:0 0 18px}
+.prog i{display:block;height:100%;background:var(--brass);transition:width .25s}
+.count{font-size:.78rem;color:var(--soft);font-variant-numeric:tabular-nums;margin-left:auto}
+select,input[type=text]{font:400 .88rem var(--fu);color:var(--ink);background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:7px 9px;max-width:100%}
+.answered{border-left:3px solid var(--now);padding:10px 13px;background:var(--ground);border-radius:0 6px 6px 0;margin-bottom:9px}
+.answered .aq{font-size:.82rem;color:var(--soft);margin:0 0 4px}
+.answered .aa{margin:0;font-size:.92rem;white-space:pre-wrap}
+.band{margin-bottom:22px}
+.bh{display:flex;align-items:baseline;gap:9px}
+.bh h3{font-family:var(--fd);font-size:1.03rem;margin:0}
+.bw{font-size:.83rem;color:var(--soft);margin:3px 0 11px;max-width:60ch}
+.card{border:1px solid var(--rule);border-left:3px solid var(--hold);border-radius:6px;padding:12px 14px;margin-bottom:9px;background:var(--ground)}
+.card.now{border-left-color:var(--now)}.card.later{border-left-color:var(--later)}
+.meta{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+.chip{font-size:.67rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:2px 7px;border-radius:99px;border:1px solid var(--rule);color:var(--soft)}
+.chip.critical{color:var(--crit);border-color:var(--crit)}
+.lay{margin-left:auto;font-size:.7rem;color:var(--soft);font-variant-numeric:tabular-nums}
+.card p{margin:0;font-size:.92rem}
+.why{font-size:.81rem;color:var(--soft);margin-top:7px;padding-top:7px;border-top:1px dashed var(--rule)}
+.why b{color:var(--ink)}
+.empty{color:var(--soft);font-style:italic;font-size:.9rem}
+.note{font-size:.8rem;color:var(--soft);margin-top:18px;max-width:64ch}
+.ladder{margin-top:8px;padding-left:0;list-style:none;counter-reset:l}
+.ladder li{counter-increment:l;display:flex;gap:10px;padding:4px 0;font-size:.85rem}
+.ladder li::before{content:counter(l);color:var(--brass);font-weight:700;font-variant-numeric:tabular-nums;min-width:1.2em}
+.ladder span{color:var(--soft)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+.drift{border:1px solid var(--rule);border-radius:6px;padding:12px;background:var(--ground)}
+.drift p{margin:0 0 8px;font-size:.9rem}
+.sev{display:flex;gap:6px}
+.sev button{flex:1;font:600 .74rem var(--fu);border:1px solid var(--rule);background:var(--panel);color:var(--soft);border-radius:5px;padding:6px 4px;cursor:pointer}
+.sev button[aria-pressed="true"]{background:var(--brass);border-color:var(--brass);color:var(--panel)}
+:root[data-theme="dark"] .sev button[aria-pressed="true"],:root:not([data-theme="light"]) .sev button[aria-pressed="true"]{color:#12161c}
+.navsep{font-size:.64rem;text-transform:uppercase;letter-spacing:.11em;color:var(--soft);font-weight:700;margin:11px 11px 3px;opacity:.75}
+nav .navsep:first-child{margin-top:4px}
+@media(max-width:820px){.navsep{width:100%;margin:8px 4px 0}}
+.rechead{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
+.rec{border:1px solid var(--rule);border-left:3px solid var(--rule);border-radius:6px;background:var(--ground);margin-bottom:9px;overflow:hidden}
+.rec.part{border-left-color:var(--later)}.rec.full{border-left-color:var(--now)}
+.rectop{display:flex;gap:10px;align-items:baseline;padding:11px 13px;cursor:pointer;width:100%;background:none;border:none;text-align:left;color:var(--ink);font:inherit}
+.rectop:hover{background:var(--brassdim)}
+.recname{font-family:var(--fd);font-size:1.02rem;font-weight:600}
+.recsub{font-size:.82rem;color:var(--soft);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.recpct{margin-left:auto;font-size:.72rem;color:var(--soft);font-variant-numeric:tabular-nums;flex:none}
+.recbody{padding:2px 13px 14px;border-top:1px solid var(--rule)}
+.fgrp{font-size:.7rem;text-transform:uppercase;letter-spacing:.09em;color:var(--brass);font-weight:700;margin:16px 0 8px}
+.f{margin-bottom:11px}
+.f label{display:block;font-size:.83rem;color:var(--soft);margin-bottom:4px}
+.f textarea{min-height:62px}
+.f input[type=text]{width:100%}
+.frow{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:11px}
+.ck{display:flex;gap:8px;align-items:center;font-size:.88rem;margin:10px 0}
+.del{margin-left:auto;font-size:.78rem;color:var(--crit);background:none;border:none;cursor:pointer;padding:6px}
+.del:hover{text-decoration:underline}
+.recempty{color:var(--soft);font-style:italic;font-size:.9rem;margin:14px 0}
+.ai{margin-top:16px;border:1px solid var(--rule);border-radius:6px;padding:14px;background:var(--ground);white-space:pre-wrap;font-size:.92rem}
+</style>
+
+<div class="shell">
+  <div class="top">
+    <h1 class="brand">Storycraft <span>Desk</span></h1>
+    <div class="proj">
+      <select id="psel" aria-label="Current story"><option>Loading…</option></select>
+      <button class="b" id="pexp">Back up</button>
+      <button class="b" id="pimp">Restore</button>
+      <button class="b" id="pren">Rename</button>
+      <button class="b" id="pdel">Delete</button>
+      <button class="b" id="pnew">New story</button>
+    </div>
+  </div>
+
+  <div class="cols">
+    <nav id="nav" aria-label="Modules"></nav>
+    <main id="main">
+      <h2>Opening your desk</h2>
+      <p class="lede">Your stories and answers are stored privately to your account. If this is your first visit, create a story to begin.</p>
+    </main>
+  </div>
+</div>
+
+<script>
+const MODULES = [
+  {key:"story_setup", name:"Story Setup", lede:"Establish the foundations your story has to have before anything else can hold.", sections:[
+    {id:"premise", label:"Premise", qs:[
+      "In one or two sentences, what is your story about? Don't worry about making it perfect — just tell me the basic idea.",
+      "What happens to make this story begin? What event or change disrupts your main character's world?",
+      "Where and when does your story take place? Give me the broad strokes — time period, setting, atmosphere."]},
+    {id:"promise", label:"Promise", qs:[
+      "What genre expectations does your story carry? (For example: a mystery promises a solution, a romance promises an emotional resolution.)",
+      "What is the emotional core of your story — the feeling that holds everything together?"]},
+    {id:"theme", label:"Theme & stakes", qs:[
+      "What is the central dramatic question your reader should be asking throughout the story?",
+      "What are the stakes — what does your main character stand to lose if they fail?",
+      "Who is your ideal reader? What kind of person will this story matter most to?"]}]},
+  {key:"character", name:"Characters", lede:"Choices that reveal cost, agency and change — not just motivation.", sections:[
+    {id:"core", label:"Core identity", qs:[
+      "What is this character's name, and what is their role in the story?",
+      "What does this character want more than anything? What are they actively pursuing?",
+      "What are they afraid of? What do they avoid, deny, or refuse to face?"]},
+    {id:"inner", label:"Inner life", qs:[
+      "What happened to them in the past that still shapes how they see the world? What is their wound?",
+      "What do they secretly need — the thing that would actually make their life whole, even if they don't know it yet?",
+      "How do they make decisions under pressure? Do they fight, freeze, flee, manipulate, or something else?",
+      "What are their pressure points — the things other characters or situations can use to push them into action?"]},
+    {id:"voice", label:"Distinctness & arc", qs:[
+      "Who matters most to this character, and why? Describe their key relationships.",
+      "What makes this character distinct from every other character in your cast? How would a reader tell them apart in a lineup?",
+      "How does this character change from the beginning to the end of the story? What is their arc in one sentence?"]}]},
+  {key:"conflict", name:"Conflict", lede:"What pushes back, at what price, and why your protagonist can't walk away.", sections:[
+    {id:"central", label:"Central opposition", qs:[
+      "Why can't your protagonist just walk away? What keeps them locked into this conflict?",
+      "What does the opposing force want, and why does it directly clash with what your protagonist wants?",
+      "What leverage does the opposing force have over your protagonist? What can they threaten or take away?"]},
+    {id:"escalation", label:"Escalation", qs:[
+      "What does it cost your protagonist to keep fighting? What do they sacrifice along the way?",
+      "What creates the final breaking point — the moment where the conflict must be resolved one way or another?"]},
+    {id:"strategy", label:"Strategy shift", qs:[
+      "What strategy shift do they have to make? What do they finally understand about the conflict?",
+      "How is the conflict resolved — and what does that resolution cost or prove?"]}]},
+  {key:"structure", name:"Structure", lede:"A cause-and-effect chain your acts and turning points hang on.", sections:[
+    {id:"beginning", label:"Act 1", qs:[
+      "How does your story open? What is the reader's first experience of this world and character?",
+      "What is your character's normal world before everything changes?",
+      "What is the inciting incident — the event that makes it impossible to stay in the normal world?",
+      "What decision does your character make that commits them to the story's central problem?"]},
+    {id:"middle", label:"Middle", qs:[
+      "What is the midpoint — the moment that changes the character's understanding of what they're dealing with?",
+      "How do things get worse after the midpoint? What new threats, losses, or complications emerge?",
+      "What is the darkest moment — when everything seems lost and the character has to make their hardest choice?"]},
+    {id:"end", label:"End & causality", qs:[
+      "How is the central dramatic question answered?",
+      "What does the resolution look like? How has the world and character changed?",
+      "Does your story deliver on the promise you made to the reader at the beginning? How?",
+      "What setups have you planted that need payoff later? List anything you've set up that the reader will expect to see resolved.",
+      "State your story's spine in one sentence using because/therefore logic.",
+      "Are there any turning points that feel forced or unmotivated? Which ones need stronger causal links?",
+      "Looking at your outline so far, where does the momentum feel weakest?"]}]},
+  {key:"scene", name:"Scenes", lede:"Every scene alters the situation. No activity-only pages.", sections:[
+    {id:"tracking", label:"Scene foundation", qs:[
+      "What is this scene's job in the story? Why does it exist?",
+      "Whose point of view are we in for this scene?",
+      "What does the POV character want in this specific scene? What are they trying to accomplish?"]},
+    {id:"core", label:"Change & consequence", qs:[
+      "What changes by the end of this scene? What is different from when it started?",
+      "What consequence does this scene set up? What happens next because of what happened here?"]},
+    {id:"craft", label:"Chain & craft", qs:[
+      "How does this scene connect to the scene before it and the scene after it? Is the chain of cause and effect clear?",
+      "Any notes on pacing, tone, or details you want to remember for this scene?"]}]}
+];
+
+const DRIFT = [
+  {id:"voice", label:"Voice", q:"Has the character voice or narrative tone shifted?"},
+  {id:"plot", label:"Plot", q:"Does the plot still align with the central dramatic question?"},
+  {id:"character", label:"Character pressure", q:"Are characters still under the right kind of pressure?"},
+  {id:"conflict", label:"Conflict", q:"Has the central conflict stayed focused and escalating?"},
+  {id:"continuity", label:"Continuity", q:"Any contradictions in facts, timelines, or details?"},
+  {id:"payoff", label:"Promise & payoff", q:"Are early setups still being tracked toward payoff?"}
+];
+
+// Revision layers, most upstream first. A fix at layer N destabilises everything below it.
+const LAYERS = [
+  {id:"premise", name:"Premise & dramatic question", why:"Everything else is an answer to this."},
+  {id:"stakes", name:"Stakes & deadline", why:"Why this, why now. Sets the pressure available to every scene."},
+  {id:"structure", name:"Structure & plot spine", why:"The cause-and-effect chain. Turning points are where arc and conflict land."},
+  {id:"character", name:"Character arc", why:"Belief, pressure, choice. Hangs on the turning points above it."},
+  {id:"conflict", name:"Conflict & opposition", why:"What pushes back, and at what price."},
+  {id:"scene", name:"Scene purpose & pacing", why:"The first thing a restructure throws away."},
+  {id:"continuity", name:"Continuity & series", why:"Only settles once the material above has stopped moving."},
+  {id:"voice", name:"Voice & prose", why:"Last. Polishing a scene that gets cut is the most expensive mistake in revision."}
+];
+const LIDX = Object.fromEntries(LAYERS.map((l,i)=>[l.id,i]));
+const PRIOS = ["Critical","High","Medium","Low"];
+const qid = (m,s,i) => m+"__"+s+"__"+i;
+const total = m => m.sections.reduce((n,s)=>n+s.qs.length,0);
+const esc = s => String(s==null?"":s);
+
+let db=null, user=null, uid=null, sample=null;
+let projects=[], pid=null, answers={}, revision=[], drift={}, view="home", qi=0, aiText="";
+let chars=[], scenes=[], cont=[], openRec=null;
+
+const $nav=document.getElementById('nav'), $main=document.getElementById('main'),
+      $psel=document.getElementById('psel'), $pnew=document.getElementById('pnew'),
+      $pren=document.getElementById('pren'), $pdel=document.getElementById('pdel'),
+      $pexp=document.getElementById('pexp'), $pimp=document.getElementById('pimp');
+
+// data/users/<id> is itself a collection, so a sub-collection needs an odd segment count.
+function col(n){ return db.collection("data/users/"+uid+"/"+n+"/items"); }
+
+async function boot(){
+  db = await claude.use("db");
+  user = await claude.use("user");
+  sample = await claude.use("sample");
+  if(!db || !user){ $main.innerHTML='<h2>Sign in to use the desk</h2><p class="lede">Your stories are stored privately to your account, so the desk needs you signed in to claude.ai.</p>'; return; }
+  uid = await user.id();
+  const snap = await col("projects").get();
+  projects = ((snap&&snap.docs)||[]).map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.created||0)-(a.created||0));
+  if(projects.length){ pid = projects[0].id; await loadProject(); }
+  renderProjects(); renderNav(); render();
+}
+
+async function loadProject(){
+  answers={}; revision=[]; drift={}; chars=[]; scenes=[]; cont=[]; openRec=null;
+  if(!pid) return;
+  const a = await col("answers").where("pid","==",pid).get();
+  ((a&&a.docs)||[]).forEach(d=>{ const v=d.data()||{}; answers[v.q]=v.text; });
+  const r = await col("revision").where("pid","==",pid).get();
+  revision = ((r&&r.docs)||[]).map(d=>({id:d.id,...d.data()}));
+  const dr = await col("drift").where("pid","==",pid).get();
+  ((dr&&dr.docs)||[]).forEach(d=>{ const v=d.data()||{}; drift[v.k]=v.v; });
+  chars = await loadRecs("chars"); scenes = await loadRecs("scenes"); cont = await loadRecs("cont");
+}
+
+async function loadRecs(name){
+  try{
+    const s = await col(name).where("pid","==",pid).get();
+    const out = ((s&&s.docs)||[]).map(d=>({id:d.id,...d.data()}));
+    return out.sort((a,b)=>(a.ord??a.created??0)-(b.ord??b.created??0));
+  }catch(e){ return []; }
+}
+function contOpen(){ const n=cont.filter(r=>!r.resolved).length; return n?String(n):""; }
+
+function renderProjects(){
+  const has = !!projects.length;
+  $pren.style.display = has?'':'none'; $pdel.style.display = has?'':'none';
+  $psel.innerHTML='';
+  if(!projects.length){ const o=document.createElement('option'); o.textContent='No stories yet'; $psel.appendChild(o); $psel.disabled=true; return; }
+  $psel.disabled=false;
+  projects.forEach(p=>{ const o=document.createElement('option'); o.value=p.id; o.textContent=p.title||'Untitled'; if(p.id===pid)o.selected=true; $psel.appendChild(o); });
+}
+$psel.onchange = async e => { pid=e.target.value; qi=0; await loadProject(); render(); renderNav(); };
+// confirm()/prompt() are inert in the viewer frame, so ask inline.
+$pnew.onclick = () => {
+  if(!db||!uid) return;
+  if(document.getElementById('newrow')) { document.getElementById('newtitle').focus(); return; }
+  const wrap=document.createElement('div'); wrap.className='bar'; wrap.id='newrow'; wrap.style.marginTop='0';
+  const inp=document.createElement('input'); inp.type='text'; inp.id='newtitle'; inp.placeholder="What's this story called?"; inp.style.flex='1 1 200px';
+  const ok=document.createElement('button'); ok.className='b p'; ok.textContent='Create';
+  const no=document.createElement('button'); no.className='b'; no.textContent='Cancel';
+  wrap.append(inp,ok,no); $main.prepend(wrap); inp.focus();
+  no.onclick=()=>wrap.remove();
+  inp.onkeydown=e=>{ if(e.key==='Enter') ok.click(); if(e.key==='Escape') wrap.remove(); };
+  ok.onclick=async()=>{
+    const t=inp.value.trim(); if(!t){ inp.focus(); return; }
+    ok.disabled=true;
+    const id="p"+Date.now().toString(36), created=Date.now();
+    try{ await col("projects").doc(id).set({title:t,created}); }
+    catch(e){ ok.disabled=false; inp.placeholder='Could not save — try again'; return; }
+    projects.unshift({id,title:t,created}); pid=id; qi=0; view='story_setup';
+    answers={}; revision=[]; drift={}; chars=[]; scenes=[]; cont=[]; openRec=null;
+    wrap.remove(); renderProjects(); renderNav(); render();
+  };
+};
+
+
+function inlineRow(fields){
+  document.getElementById('newrow')?.remove();
+  const wrap=document.createElement('div'); wrap.className='bar'; wrap.id='newrow'; wrap.style.marginTop='0';
+  fields.forEach(f=>wrap.appendChild(f));
+  $main.prepend(wrap); return wrap;
+}
+
+$pren.onclick = () => {
+  if(!pid) return;
+  const cur = projects.find(p=>p.id===pid); if(!cur) return;
+  const inp=document.createElement('input'); inp.type='text'; inp.value=cur.title||''; inp.style.flex='1 1 200px';
+  const ok=document.createElement('button'); ok.className='b p'; ok.textContent='Save name';
+  const no=document.createElement('button'); no.className='b'; no.textContent='Cancel';
+  const wrap=inlineRow([inp,ok,no]); inp.focus(); inp.select();
+  no.onclick=()=>wrap.remove();
+  inp.onkeydown=e=>{ if(e.key==='Enter') ok.click(); if(e.key==='Escape') wrap.remove(); };
+  ok.onclick=async()=>{
+    const t=inp.value.trim(); if(!t){ inp.focus(); return; }
+    ok.disabled=true;
+    try{ await col("projects").doc(pid).set({title:t, created:cur.created||Date.now()}); }
+    catch(e){ ok.disabled=false; inp.placeholder='Could not save — try again'; return; }
+    cur.title=t; wrap.remove(); renderProjects(); render();
+  };
+};
+
+$pdel.onclick = () => {
+  if(!pid) return;
+  const cur = projects.find(p=>p.id===pid); if(!cur) return;
+  const msg=document.createElement('span');
+  msg.style.cssText='font-size:.88rem;flex:1 1 220px';
+  msg.textContent='Delete “'+(cur.title||'Untitled')+'” and everything in it? This cannot be undone.';
+  const yes=document.createElement('button'); yes.className='b'; yes.style.cssText='border-color:var(--crit);color:var(--crit);font-weight:700';
+  yes.textContent='Delete for good';
+  const no=document.createElement('button'); no.className='b p'; no.textContent='Keep it';
+  const wrap=inlineRow([msg,yes,no]);
+  no.onclick=()=>wrap.remove();
+  yes.onclick=async()=>{
+    yes.disabled=true; no.disabled=true; msg.textContent='Deleting…';
+    const dead=pid;
+    for(const c of ["answers","revision","drift","chars","scenes","cont"]){
+      try{
+        const sn = await col(c).where("pid","==",dead).get();
+        for(const d of ((sn&&sn.docs)||[])){ try{ await col(c).doc(d.id).delete(); }catch(e){} }
+      }catch(e){}
+    }
+    try{ await col("projects").doc(dead).delete(); }catch(e){}
+    projects = projects.filter(p=>p.id!==dead);
+    pid = projects.length?projects[0].id:null;
+    answers={}; revision=[]; drift={}; chars=[]; scenes=[]; cont=[]; openRec=null; qi=0; view='home';
+    if(pid) await loadProject();
+    wrap.remove(); renderProjects(); renderNav(); render();
+  };
+};
+
+function renderNav(){
+  $nav.innerHTML='';
+  const items = [{k:"home",n:"Start here",c:null}, {sep:"Answer"}]
+    .concat(MODULES.map(m=>({k:m.key,n:m.name,c:countFor(m)})))
+    .concat([{sep:"Track"},
+             {k:"chars",n:"Cast",c:chars.length?String(chars.length):null},
+             {k:"scenes",n:"Scene List",c:scenes.length?String(scenes.length):null},
+             {k:"cont",n:"Continuity",c:contOpen()||null},
+             {sep:"Check"},
+             {k:"drift",n:"Drift Check",c:null},{k:"revision",n:"Revision",c:null},
+             {k:"bible",n:"Story Bible",c:null}]);
+  items.forEach(it=>{
+    if(it.sep){ const h=document.createElement('p'); h.className='navsep'; h.textContent=it.sep; $nav.appendChild(h); return; }
+    const b=document.createElement('button'); b.setAttribute('aria-current', String(view===it.k));
+    b.innerHTML = '<span>'+it.n+'</span>' + (it.c!==null?'<span class="n">'+it.c+'</span>':'');
+    b.onclick=()=>{ view=it.k; qi=0; aiText=""; openRec=null; renderNav(); render(); };
+    $nav.appendChild(b);
+  });
+}
+function countFor(m){ let n=0; m.sections.forEach(s=>s.qs.forEach((q,i)=>{ if((answers[qid(m.key,s.id,i)]||"").trim()) n++; })); return n+"/"+total(m); }
+
+function flat(m){ const out=[]; m.sections.forEach(s=>s.qs.forEach((q,i)=>out.push({s,q,i,id:qid(m.key,s.id,i)}))); return out; }
+
+function render(){
+  if(!pid){ $main.innerHTML='<h2>Start a story</h2><p class="lede">Create a story and the guided modules open up. Nothing is shared — your work is stored privately to your account.</p>'; return; }
+  if(view==="home") return renderHome();
+  if(view==="chars") return renderRecords(CHAR_SPEC);
+  if(view==="scenes") return renderRecords(SCENE_SPEC);
+  if(view==="cont") return renderRecords(CONT_SPEC);
+  if(view==="bible") return renderBible();
+  if(view==="revision") return renderRevision();
+  if(view==="drift") return renderDrift();
+  const m = MODULES.find(x=>x.key===view); const items = flat(m);
+  const firstUnanswered = items.findIndex(it=>!(answers[it.id]||"").trim());
+  if(qi>=items.length) qi = items.length-1;
+  const cur = items[Math.max(0, qi)] || items[0];
+  const done = items.filter(it=>(answers[it.id]||"").trim()).length;
+
+  $main.innerHTML='';
+  const h=document.createElement('div');
+  h.innerHTML='<h2>'+m.name+'</h2><p class="lede">'+m.lede+'</p>'+
+    '<div class="prog"><i style="width:'+Math.round(done/items.length*100)+'%"></i></div>';
+  $main.appendChild(h);
+
+  const sect=document.createElement('p'); sect.className='sect'; sect.textContent=cur.s.label;
+  const q=document.createElement('p'); q.className='q'; q.textContent=cur.q;
+  const ta=document.createElement('textarea'); ta.id='ans'; ta.value=answers[cur.id]||""; ta.placeholder='Write as much or as little as you want. You can come back.';
+  const bar=document.createElement('div'); bar.className='bar';
+  const prev=document.createElement('button'); prev.className='b'; prev.textContent='Back'; prev.disabled=qi<=0;
+  prev.onclick=()=>{ qi=Math.max(0,qi-1); render(); };
+  const save=document.createElement('button'); save.className='b p'; save.textContent='Continue';
+  save.onclick=async()=>{ await saveAnswer(cur.id, ta.value); qi=Math.min(items.length-1, qi+1); renderNav(); render(); };
+  // Autosave: nothing typed here should ever need a button press to survive.
+  const flag=document.createElement('span'); flag.className='count'; flag.style.marginLeft='0'; flag.style.color='var(--now)';
+  let t=null, lastSaved=ta.value;
+  const push=async()=>{ if(ta.value===lastSaved) return; lastSaved=ta.value;
+    flag.textContent='Saving…'; await saveAnswer(cur.id, ta.value);
+    flag.textContent='Saved'; renderNav(); setTimeout(()=>{ if(flag.textContent==='Saved') flag.textContent=''; },1600); };
+  ta.oninput=()=>{ clearTimeout(t); t=setTimeout(push,900); };
+  ta.onblur=()=>{ clearTimeout(t); push(); };
+  const skip=document.createElement('button'); skip.className='b'; skip.textContent='Skip';
+  skip.onclick=()=>{ qi=Math.min(items.length-1, qi+1); render(); };
+  const cnt=document.createElement('span'); cnt.className='count'; cnt.textContent=(qi+1)+' of '+items.length+' · '+done+' answered';
+  bar.append(prev,save,skip,flag,cnt);
+  $main.append(sect,q,ta,bar);
+  ta.onkeydown=e=>{ if((e.ctrlKey||e.metaKey)&&e.key==='Enter') save.click(); };
+
+  if(firstUnanswered>-1 && firstUnanswered!==qi){
+    const j=document.createElement('p'); j.className='note';
+    const a=document.createElement('a'); a.href='#'; a.textContent='Jump to the first unanswered question';
+    a.onclick=e=>{ e.preventDefault(); qi=firstUnanswered; render(); };
+    j.appendChild(a); $main.appendChild(j);
+  }
+  const answered = items.filter(it=>(answers[it.id]||"").trim());
+  if(answered.length){
+    const hh=document.createElement('h3'); hh.style.cssText='font-family:var(--fd);font-size:1rem;margin:26px 0 10px';
+    hh.textContent='Answered so far'; $main.appendChild(hh);
+    answered.forEach(it=>{
+      const d=document.createElement('div'); d.className='answered';
+      const p1=document.createElement('p'); p1.className='aq'; p1.textContent=it.q;
+      const p2=document.createElement('p'); p2.className='aa'; p2.textContent=answers[it.id];
+      d.append(p1,p2);
+      d.onclick=()=>{ qi=items.indexOf(it); render(); };
+      d.style.cursor='pointer';
+      $main.appendChild(d);
+    });
+  }
+}
+
+async function saveAnswer(id, text){
+  answers[id]=text;
+  try{ await col("answers").doc(pid+"__"+id).set({pid, q:id, text, at:Date.now()}); }catch(e){}
+}
+
+function renderDrift(){
+  $main.innerHTML='<h2>Drift Check</h2><p class="lede">Six questions about where the draft has pulled away from itself. Mark what you notice, then ask for a read.</p>';
+  const g=document.createElement('div'); g.className='grid2';
+  DRIFT.forEach(d=>{
+    const c=document.createElement('div'); c.className='drift';
+    const p=document.createElement('p'); p.textContent=d.q;
+    const sv=document.createElement('div'); sv.className='sev';
+    ['None','Low','Medium','High'].forEach(lv=>{
+      const b=document.createElement('button'); b.textContent=lv;
+      b.setAttribute('aria-pressed', String(drift[d.id]===lv));
+      b.onclick=async()=>{ drift[d.id]=lv; try{ await col("drift").doc(pid+"__"+d.id).set({pid,k:d.id,v:lv}); }catch(e){} renderDrift(); };
+      sv.appendChild(b);
+    });
+    c.append(p,sv); g.appendChild(c);
+  });
+  $main.appendChild(g);
+
+  const bar=document.createElement('div'); bar.className='bar'; bar.style.marginTop='18px';
+  if(sample){
+    const go=document.createElement('button'); go.className='b p'; go.textContent='Read my answers for drift';
+    go.onclick=()=>runDrift(go);
+    bar.appendChild(go);
+  }
+  const mk=document.createElement('button'); mk.className='b'; mk.textContent='Turn marks into revision items';
+  mk.onclick=async()=>{ await driftToRevision(); view='revision'; renderNav(); render(); };
+  bar.appendChild(mk);
+  $main.appendChild(bar);
+
+  if(aiText){ const box=document.createElement('div'); box.className='ai'; box.textContent=aiText; $main.appendChild(box); }
+  if(!sample){ const n=document.createElement('p'); n.className='note'; n.textContent='The AI read is unavailable in this view. Your marks still work, and still convert into revision items.'; $main.appendChild(n); }
+}
+
+function recContext(){
+  const out=[];
+  if(chars.length){
+    out.push("CAST");
+    chars.forEach(c=>{
+      const bits=allFields(CHAR_SPEC).filter(f=>String(c[f.k]||"").trim())
+        .map(f=>f.l+" "+c[f.k]);
+      if(bits.length) out.push("- "+((c.name||"Unnamed")+(c.role?" ("+c.role+")":""))+"\n  "+bits.join("\n  "));
+    });
+  }
+  if(scenes.length){
+    out.push("SCENES, in order");
+    scenes.forEach((v,i)=>{
+      const bits=allFields(SCENE_SPEC).filter(f=>f.k!=="title"&&String(v[f.k]||"").trim())
+        .map(f=>f.l+" "+v[f.k]);
+      out.push((i+1)+". "+(v.title||"Untitled")+(bits.length?"\n  "+bits.join("\n  "):""));
+    });
+  }
+  if(cont.length){
+    out.push("CONTINUITY / PROMISES");
+    cont.forEach(v=>out.push("- ["+(v.resolved?"paid off":"OPEN")+"] "+(v.kind||"")+": "+(v.text||"")+
+      (v.setup_at?" (set up: "+v.setup_at+")":"")+(v.payoff_at?" (paid: "+v.payoff_at+")":"")+
+      (v.note?"\n  "+v.note:"")));
+  }
+  return out.join("\n");
+}
+
+async function runDrift(btn){
+  if(!sample){ aiText="The automatic read isn't available in this version. Mark what you notice above, then use “Make revision items”."; return renderDrift(); }
+  const qa = MODULES.flatMap(m=>flat(m).filter(it=>(answers[it.id]||"").trim())
+    .map(it=>m.name+" / "+it.s.label+" — "+it.q+"\nAnswer: "+answers[it.id])).join("\n\n");
+  const recs = recContext();
+  const ctx = [qa, recs].filter(Boolean).join("\n\n");
+  if(!ctx){ aiText="Answer some questions first — there's nothing to read yet."; return renderDrift(); }
+  btn.disabled=true; aiText="Reading…"; renderDrift();
+  const prompt = "You are Storycraft's drift diagnostic tool. Analyze this writer's story answers for inconsistencies, drift, or gaps.\n\nHere are all their answers so far:\n"+ctx+
+    "\n\nCheck for these 6 types of drift:\n1. Voice drift — has tone/voice shifted between early and later answers?\n2. Plot drift — does the plot align with the stated central dramatic question and premise?\n3. Character pressure drift — are characters under consistent, escalating pressure?\n4. Conflict drift — has the central conflict stayed focused?\n5. Continuity drift — any contradictions in facts, details, relationships?\n6. Promise/payoff drift — are early setups tracked toward payoff?\n\n"+
+    "For each drift type, decide whether there is a real issue — not every story has every type. Do not invent problems to fill the list.\n\n"+
+    "If a CAST, SCENES or CONTINUITY section appears above, use it: check each character's pressure beats actually escalate, check every scene changes something and causes the next, and treat any item marked OPEN in continuity as an unpaid setup. Name the character or scene you mean.\n\n"+
+    "Return JSON: {\"findings\":[{\"category\":\"premise|stakes|structure|character|conflict|scene|continuity|voice\",\"priority\":\"Critical|High|Medium|Low\",\"issue\":\"one or two sentences\"}],\"strengths\":[\"...\"]}";
+  try{
+    const out = await sample.json(prompt, {modelTier:"complex"});
+    const f = (out&&out.findings)||[];
+    for(const x of f){
+      const id="r"+Math.random().toString(36).slice(2,9);
+      const row={pid, category:String(x.category||"scene").toLowerCase(), priority:PRIOS.includes(x.priority)?x.priority:"Medium", issue:String(x.issue||""), isStrength:false, status:"open"};
+      revision.push({id,...row}); try{ await col("revision").doc(id).set(row); }catch(e){}
+    }
+    for(const s of ((out&&out.strengths)||[])){
+      const id="r"+Math.random().toString(36).slice(2,9);
+      const row={pid, category:"voice", priority:"Low", issue:String(s), isStrength:true, status:"open"};
+      revision.push({id,...row}); try{ await col("revision").doc(id).set(row); }catch(e){}
+    }
+    aiText = f.length ? "Added "+f.length+" item"+(f.length>1?"s":"")+" to your Revision list, ordered by dependency." : "No clear drift found in what you've written so far.";
+  }catch(e){ aiText = "Couldn't get a read just now. Your marks are saved."; }
+  btn.disabled=false; renderDrift();
+}
+
+async function driftToRevision(){
+  for(const d of DRIFT){
+    const lv=drift[d.id]; if(!lv||lv==="None") continue;
+    const cat = d.id==="payoff" ? "structure" : d.id;
+    const id="r"+Math.random().toString(36).slice(2,9);
+    const row={pid, category:cat, priority:lv==="High"?"High":(lv==="Medium"?"Medium":"Low"), issue:d.q+" — you marked this "+lv+".", isStrength:false, status:"open"};
+    revision.push({id,...row}); try{ await col("revision").doc(id).set(row); }catch(e){}
+  }
+}
+
+function layerOf(cat){ const c=String(cat||"").toLowerCase(); return (c in LIDX)?LIDX[c]:LAYERS.length; }
+
+function renderRevision(){
+  $main.innerHTML='<h2>Revision</h2><p class="lede">Ordered by what blocks what, not by severity. A structural problem outranks a scene problem even when the scene problem hurts more right now.</p>';
+  const live = revision.filter(r=>!r.isStrength && r.status!=="done");
+  const strengths = revision.filter(r=>r.isStrength);
+  if(!live.length){
+    const e=document.createElement('p'); e.className='empty';
+    e.textContent='No open revision items. Run a Drift Check, or mark drift by hand, and they appear here in fix order.';
+    $main.appendChild(e);
+  } else {
+    const sorted=[...live].sort((a,b)=>{ const d=layerOf(a.category)-layerOf(b.category); return d||(PRIOS.indexOf(a.priority)-PRIOS.indexOf(b.priority)); });
+    const top=layerOf(sorted[0].category);
+    const bands={now:[],later:[],hold:[]};
+    sorted.forEach(r=>{ const l=layerOf(r.category);
+      if(l===top) bands.now.push(r); else if(l<=LIDX.conflict) bands.later.push(r); else bands.hold.push(r); });
+    const topNames=[...new Set(bands.now.map(r=>(LAYERS[layerOf(r.category)]||{name:"an unclassified item"}).name.toLowerCase()))].join(' and ');
+    band('now','Fix now',bands.now,'Nothing above these is unresolved, so this work is stable. Everything else waits on it.');
+    band('later','Fix after that',bands.later,'Each of these sits below '+topNames+' on the ladder. Doing them first risks redoing them.');
+    band('hold','Hold',bands.hold,'Scene, continuity and prose work is the first thing a structural change throws away. Leave it until the layers above have stopped moving.');
+
+    function band(cls,title,arr,why){
+      if(!arr.length) return;
+      const s=document.createElement('div'); s.className='band';
+      const bh=document.createElement('div'); bh.className='bh';
+      const h3=document.createElement('h3'); h3.textContent=title;
+      const c=document.createElement('span'); c.className='count'; c.textContent=arr.length;
+      bh.append(h3,c);
+      const p=document.createElement('p'); p.className='bw'; p.textContent=why;
+      s.append(bh,p);
+      arr.forEach(r=>{
+        const li=layerOf(r.category), L=LAYERS[li];
+        const card=document.createElement('div'); card.className='card '+cls;
+        const meta=document.createElement('div'); meta.className='meta';
+        const c1=document.createElement('span'); c1.className='chip '+(r.priority||'').toLowerCase(); c1.textContent=r.priority||'Medium';
+        const c2=document.createElement('span'); c2.className='chip'; c2.textContent=L?L.name:'Unclassified ('+esc(r.category)+')';
+        const c3=document.createElement('span'); c3.className='lay'; c3.textContent=L?('layer '+(li+1)+' of 8'):'unranked';
+        meta.append(c1,c2,c3);
+        const p1=document.createElement('p'); p1.textContent=r.issue||'';
+        card.append(meta,p1);
+        const w=document.createElement('p'); w.className='why';
+        if(cls==='now'){
+          const below=live.filter(o=>o!==r && layerOf(o.category)>li).length;
+          w.innerHTML='<b>Start here.</b> '+(below?below+' other item'+(below>1?'s':'')+' sit below this on the ladder, so fixing it may change '+(below>1?'them':'it')+'.':'Nothing else depends on this one.');
+        } else {
+          const up=[...new Set(live.filter(o=>layerOf(o.category)<li).map(o=>(LAYERS[layerOf(o.category)]||{name:'unclassified'}).name.toLowerCase()))];
+          w.innerHTML='<b>Blocked by:</b> '+up.join(', ')+'.';
+        }
+        card.appendChild(w);
+        const bar=document.createElement('div'); bar.className='bar';
+        const dn=document.createElement('button'); dn.className='b'; dn.textContent='Mark fixed';
+        dn.onclick=async()=>{ r.status='done'; try{ await col("revision").doc(r.id).update({status:'done'}); }catch(e){} render(); };
+        bar.appendChild(dn); card.appendChild(bar);
+        s.appendChild(card);
+      });
+      $main.appendChild(s);
+    }
+  }
+  if(strengths.length){
+    const h=document.createElement('h3'); h.style.cssText='font-family:var(--fd);font-size:1.03rem;margin:24px 0 8px';
+    h.textContent='Strengths to protect'; $main.appendChild(h);
+    strengths.forEach(r=>{ const d=document.createElement('div'); d.className='answered';
+      const p=document.createElement('p'); p.className='aa'; p.textContent=r.issue; d.appendChild(p); $main.appendChild(d); });
+  }
+  const lh=document.createElement('h3'); lh.style.cssText='font-family:var(--fd);font-size:1.03rem;margin:26px 0 2px';
+  lh.textContent='Why this order';
+  const lp=document.createElement('p'); lp.className='bw'; lp.textContent='Each layer is built on the one above it. Change something high on the ladder and everything below it has to be re-checked.';
+  const ol=document.createElement('ol'); ol.className='ladder';
+  LAYERS.forEach(l=>{ const li=document.createElement('li'); li.innerHTML=esc(l.name)+' <span>— '+esc(l.why)+'</span>'; ol.appendChild(li); });
+  $main.append(lh,lp,ol);
+}
+
+
+// ---- Start here ------------------------------------------------------------
+function allItems(){
+  const out=[];
+  MODULES.forEach(m=>flat(m).forEach(it=>out.push({m,...it})));
+  return out;
+}
+function renderHome(){
+  const items=allItems();
+  const done=items.filter(it=>(answers[it.id]||"").trim()).length;
+  const next=items.find(it=>!(answers[it.id]||"").trim());
+  const open=revision.filter(r=>r.status!=='done'&&!r.is_strength).length;
+  const proj=projects.find(p=>p.id===pid);
+
+  $main.innerHTML='';
+  const h=document.createElement('div');
+  h.innerHTML='<h2>'+esc(proj&&proj.title||'Your story')+'</h2>'+
+    '<p class="lede">'+(done?('You\'ve answered '+done+' of '+items.length+' questions. Pick up where you left off — everything saves as you type.')
+      :'Nothing answered yet. The questions go in order, and you can skip any of them and come back.')+'</p>'+
+    '<div class="prog"><i style="width:'+Math.round(done/items.length*100)+'%"></i></div>';
+  $main.appendChild(h);
+
+  if(next){
+    const card=document.createElement('div'); card.className='card now';
+    const meta=document.createElement('div'); meta.className='meta';
+    const chip=document.createElement('span'); chip.className='chip'; chip.textContent=next.m.name+' · '+next.s.label;
+    meta.appendChild(chip);
+    const q=document.createElement('p'); q.className='q'; q.style.margin='4px 0 12px'; q.textContent=next.q;
+    const b=document.createElement('button'); b.className='b p'; b.textContent=done?'Continue here':'Start with this question';
+    b.onclick=()=>{ view=next.m.key; qi=flat(next.m).findIndex(x=>x.id===next.id); renderNav(); render(); window.scrollTo(0,0); };
+    card.append(meta,q,b); $main.appendChild(card);
+  } else {
+    const card=document.createElement('div'); card.className='card now';
+    const p=document.createElement('p'); p.textContent='Every question is answered. Run a Drift Check to find what has pulled away from itself, then work the Revision list in order.';
+    const b=document.createElement('button'); b.className='b p'; b.style.marginTop='10px'; b.textContent='Open Drift Check';
+    b.onclick=()=>{ view='drift'; renderNav(); render(); window.scrollTo(0,0); };
+    card.append(p,b); $main.appendChild(card);
+  }
+
+  const hh=document.createElement('h3'); hh.style.cssText='font-family:var(--fd);font-size:1.03rem;margin:26px 0 10px';
+  hh.textContent='The five modules'; $main.appendChild(hh);
+  const g=document.createElement('div'); g.className='grid2';
+  MODULES.forEach(m=>{
+    const it=flat(m), d=it.filter(x=>(answers[x.id]||"").trim()).length;
+    const c=document.createElement('div'); c.className='card'+(d===it.length?' now':(d?' later':''));
+    c.style.cursor='pointer'; c.style.marginBottom='0';
+    c.innerHTML='<div class="meta"><span class="chip">'+d+' / '+it.length+'</span></div>'+
+      '<p style="font-family:var(--fd);font-size:1rem;margin:0 0 4px">'+esc(m.name)+'</p>'+
+      '<p class="why" style="border:none;padding:0;margin-top:0">'+esc(m.lede)+'</p>';
+    c.onclick=()=>{ view=m.key; qi=0; renderNav(); render(); window.scrollTo(0,0); };
+    g.appendChild(c);
+  });
+  $main.appendChild(g);
+
+  const th=document.createElement('h3'); th.style.cssText='font-family:var(--fd);font-size:1.03rem;margin:26px 0 10px';
+  th.textContent='Trackers'; $main.appendChild(th);
+  const tg=document.createElement('div'); tg.className='grid2';
+  [[CHAR_SPEC,chars,'characters'],[SCENE_SPEC,scenes,'scenes'],[CONT_SPEC,cont,'items']].forEach(([spec,list,word])=>{
+    const c=document.createElement('div'); c.className='card'+(list.length?' later':'');
+    c.style.cursor='pointer'; c.style.marginBottom='0';
+    let note = list.length ? list.length+' '+(list.length===1?word.replace(/s$/,''):word) : 'empty';
+    if(spec.resolvable && list.length){ const o=list.filter(r=>!r.resolved).length; note += ' · '+o+' open'; }
+    c.innerHTML='<div class="meta"><span class="chip">'+note+'</span></div>'+
+      '<p style="font-family:var(--fd);font-size:1rem;margin:0 0 4px">'+esc(spec.title)+'</p>'+
+      '<p class="why" style="border:none;padding:0;margin-top:0">'+esc(spec.lede)+'</p>';
+    c.onclick=()=>{ view=spec.key; openRec=null; renderNav(); render(); window.scrollTo(0,0); };
+    tg.appendChild(c);
+  });
+  $main.appendChild(tg);
+
+  if(open){
+    const n=document.createElement('p'); n.className='note';
+    const a=document.createElement('a'); a.href='#'; a.textContent=open+' revision item'+(open>1?'s':'')+' still open';
+    a.onclick=e=>{ e.preventDefault(); view='revision'; renderNav(); render(); window.scrollTo(0,0); };
+    n.appendChild(a); $main.appendChild(n);
+  }
+}
+
+// ---- Story Bible -----------------------------------------------------------
+function bibleText(){
+  const proj=projects.find(p=>p.id===pid);
+  const L=[(proj&&proj.title||'Untitled story').toUpperCase(),''];
+  MODULES.forEach(m=>{
+    const any=flat(m).some(it=>(answers[it.id]||"").trim());
+    if(!any) return;
+    L.push(m.name.toUpperCase(),'');
+    m.sections.forEach(sec=>{
+      const rows=sec.qs.map((q,i)=>({q,t:(answers[qid(m.key,sec.id,i)]||"").trim()})).filter(r=>r.t);
+      if(!rows.length) return;
+      L.push(sec.label,'');
+      rows.forEach(r=>{ L.push(r.q,r.t,''); });
+    });
+  });
+  if(chars.length){
+    L.push('CAST','');
+    chars.forEach(c=>{
+      L.push((c.name||'Unnamed')+(c.role?' — '+c.role:''));
+      allFields(CHAR_SPEC).forEach(f=>{ if(f.k!=='name'&&f.k!=='role'&&String(c[f.k]||'').trim()) L.push('  '+f.l+' '+c[f.k]); });
+      L.push('');
+    });
+  }
+  if(scenes.length){
+    L.push('SCENES','');
+    scenes.forEach((v,i)=>{
+      L.push((i+1)+'. '+(v.title||'Untitled')+([v.act,v.pov].filter(Boolean).length?'  ['+[v.act,v.pov].filter(Boolean).join(' · ')+']':''));
+      allFields(SCENE_SPEC).forEach(f=>{ if(!['title','act','pov'].includes(f.k)&&String(v[f.k]||'').trim()) L.push('  '+f.l+' '+v[f.k]); });
+      L.push('');
+    });
+  }
+  if(cont.length){
+    L.push('CONTINUITY','');
+    cont.forEach(v=>L.push((v.resolved?'[x] ':'[ ] ')+(v.kind||'')+': '+(v.text||'')+
+      (v.setup_at?'  set up: '+v.setup_at:'')+(v.payoff_at?'  paid: '+v.payoff_at:'')));
+    L.push('');
+  }
+  const items=revision.filter(r=>r.status!=='done'&&!r.is_strength);
+  if(items.length){
+    L.push('OPEN REVISION ITEMS','');
+    items.forEach(r=>L.push('['+(r.priority||'')+'] '+(r.category||'')+' — '+(r.issue||'')));
+    L.push('');
+  }
+  return L.join('\n');
+}
+function renderBible(){
+  const items=allItems(), done=items.filter(it=>(answers[it.id]||"").trim()).length;
+  const anyRec = chars.length||scenes.length||cont.length;
+  $main.innerHTML='<h2>Story Bible</h2><p class="lede">Everything you have written, assembled in order. Copy it out whenever you want it in your own files.</p>';
+  if(!done && !anyRec){ const e=document.createElement('p'); e.className='empty'; e.textContent='Nothing to assemble yet — answer a question or two first.'; $main.appendChild(e); return; }
+
+  const bar=document.createElement('div'); bar.className='bar'; bar.style.marginTop='0';
+  const cp=document.createElement('button'); cp.className='b p'; cp.textContent='Copy all';
+  const flag=document.createElement('span'); flag.className='count';
+  cp.onclick=async()=>{
+    try{ await navigator.clipboard.writeText(bibleText()); flag.textContent='Copied'; }
+    catch(e){ flag.textContent='Select the text below and copy'; }
+    setTimeout(()=>{flag.textContent='';},2200);
+  };
+  bar.append(cp,flag); $main.appendChild(bar);
+
+  const proj=projects.find(p=>p.id===pid);
+  MODULES.forEach(m=>{
+    const any=flat(m).some(it=>(answers[it.id]||"").trim());
+    if(!any) return;
+    const mh=document.createElement('h3'); mh.style.cssText='font-family:var(--fd);font-size:1.12rem;margin:26px 0 2px';
+    mh.textContent=m.name; $main.appendChild(mh);
+    m.sections.forEach(sec=>{
+      const rows=sec.qs.map((q,i)=>({q,t:(answers[qid(m.key,sec.id,i)]||"").trim(),k:qid(m.key,sec.id,i)})).filter(r=>r.t);
+      if(!rows.length) return;
+      const sh=document.createElement('p'); sh.className='sect'; sh.style.marginTop='14px'; sh.textContent=sec.label;
+      $main.appendChild(sh);
+      rows.forEach(r=>{
+        const d=document.createElement('div'); d.className='answered';
+        const p1=document.createElement('p'); p1.className='aq'; p1.textContent=r.q;
+        const p2=document.createElement('p'); p2.className='aa'; p2.textContent=r.t;
+        d.append(p1,p2); $main.appendChild(d);
+      });
+    });
+  });
+  [[CHAR_SPEC,chars],[SCENE_SPEC,scenes],[CONT_SPEC,cont]].forEach(([spec,list])=>{
+    if(!list.length) return;
+    const mh=document.createElement('h3'); mh.style.cssText='font-family:var(--fd);font-size:1.12rem;margin:26px 0 2px';
+    mh.textContent=spec.title; $main.appendChild(mh);
+    list.forEach((r,i)=>{
+      const d=document.createElement('div'); d.className='answered';
+      const p1=document.createElement('p'); p1.className='aq';
+      p1.textContent=(spec.ordered?(i+1)+'. ':'')+((spec.name(r)||'').trim()||spec.newLabel)+
+        (spec.sub(r)?'  —  '+spec.sub(r):'')+(spec.resolvable&&r.resolved?'  (paid off)':'');
+      d.appendChild(p1);
+      const body=allFields(spec).filter(f=>!['name','role','title','act','pov','kind','text'].includes(f.k))
+        .filter(f=>String(r[f.k]||'').trim()).map(f=>f.l+'\n'+r[f.k]).join('\n\n');
+      if(body){ const p2=document.createElement('p'); p2.className='aa'; p2.textContent=body; d.appendChild(p2); }
+      $main.appendChild(d);
+    });
+  });
+  const miss=items.length-done;
+  if(miss){ const n=document.createElement('p'); n.className='note'; n.textContent=miss+' question'+(miss>1?'s':'')+' still unanswered — those sections are left out until you fill them in.'; $main.appendChild(n); }
+}
+
+
+// ---- Repeatable records: cast, scenes, continuity ---------------------------
+const CHAR_SPEC = {
+  key:"chars", coll:"chars", title:"Cast",
+  lede:"One card per character. The arc questions are the ones that decide whether a reader believes the change.",
+  addLabel:"Add character", newLabel:"Unnamed character",
+  name:r=>r.name, sub:r=>r.role,
+  groups:[
+    {g:null, fields:[
+      {k:"name", l:"Name", t:"text"},
+      {k:"role", l:"Role in the story", t:"text", ph:"Protagonist, antagonist, mentor, foil…"}]},
+    {g:"What they start as", fields:[
+      {k:"starting_belief", l:"What do they believe about themselves or the world at the start?"},
+      {k:"protective_strategy", l:"What do they do to protect themselves from being hurt?"},
+      {k:"cost_of_staying_same", l:"What does it cost them to stay this way?"}]},
+    {g:"Want and avoidance", fields:[
+      {k:"what_they_want", l:"What do they want, and what do they think getting it will fix?"},
+      {k:"what_they_avoid", l:"What are they avoiding, even from themselves?"}]},
+    {g:"Pressure beats", fields:[
+      {k:"midpoint_pressure", l:"Midpoint — what pressure lands on them?"},
+      {k:"midpoint_behavior", l:"Midpoint — what do they do under it?"},
+      {k:"low_point_pressure", l:"Low point — what pressure lands on them?"},
+      {k:"low_point_behavior", l:"Low point — what do they do under it?"},
+      {k:"final_choice_pressure", l:"Final choice — what forces the decision?"},
+      {k:"final_choice_behavior", l:"Final choice — what do they choose, and why that?"}]},
+    {g:"The relationship that tests them", fields:[
+      {k:"relationship_key", l:"Which relationship matters most to this arc?"},
+      {k:"relationship_challenge", l:"How does that person challenge their belief?"},
+      {k:"relationship_risk", l:"What do they risk losing in it?"},
+      {k:"relationship_change", l:"How is the relationship different by the end?"}]},
+    {g:"The change, shown not stated", fields:[
+      {k:"old_version_action", l:"Early on, what action shows the old version of them?"},
+      {k:"new_version_action", l:"Late on, what action shows the new version?"},
+      {k:"cost_of_change", l:"What did changing cost them?"}]}]
+};
+
+const SCENE_SPEC = {
+  key:"scenes", coll:"scenes", title:"Scene List",
+  lede:"A scene earns its place when something changes in it. Cards stay in the order you add them — use Act and the arrows to arrange.",
+  addLabel:"Add scene", newLabel:"Untitled scene", ordered:true,
+  name:r=>r.title, sub:r=>[r.act,r.pov].filter(Boolean).join(" · "),
+  groups:[
+    {g:null, fields:[
+      {k:"title", l:"Scene title or slug", t:"text"},
+      {k:"act", l:"Act / section", t:"text", ph:"Act One, Act Two-A, Midpoint…"},
+      {k:"pov", l:"POV character", t:"text"}]},
+    {g:"What it is for", fields:[
+      {k:"purpose", l:"Why does this scene exist? What would break if you cut it?"}]},
+    {g:"The scene engine", fields:[
+      {k:"goal", l:"What does the POV character want in this scene?"},
+      {k:"obstacle", l:"What stands in the way?"},
+      {k:"conflict", l:"What actually happens between them?"},
+      {k:"change", l:"What is different at the end of the scene than at the start?"},
+      {k:"consequence", l:"What does that change cause next?"}]},
+    {g:"Exit", fields:[
+      {k:"hook", l:"What pulls the reader into the next scene?"},
+      {k:"notes", l:"Notes to self"}]}]
+};
+
+const CONT_SPEC = {
+  key:"cont", coll:"cont", title:"Continuity",
+  lede:"Setups you owe the reader, dates that have to line up, rules your world can't break. Tick one off when it's paid.",
+  addLabel:"Add item", newLabel:"New item", resolvable:true,
+  name:r=>r.text, sub:r=>r.kind,
+  groups:[
+    {g:null, fields:[
+      {k:"kind", l:"Type", t:"select", opts:["Promise to pay off","Timeline anchor","World rule","Open thread","Relationship change"]},
+      {k:"text", l:"What is it?", t:"text"}]},
+    {g:null, fields:[
+      {k:"setup_at", l:"Where is it set up?", t:"text", ph:"Chapter 3, opening scene…"},
+      {k:"payoff_at", l:"Where is it paid off?", t:"text", ph:"Leave blank until it is"},
+      {k:"note", l:"Notes"}]}]
+};
+
+function allFields(spec){ const o=[]; spec.groups.forEach(g=>g.fields.forEach(f=>o.push(f))); return o; }
+function recPct(spec,r){
+  const fs=allFields(spec), n=fs.filter(f=>String(r[f.k]||"").trim()).length;
+  return {n, t:fs.length, pc:Math.round(n/fs.length*100)};
+}
+
+async function saveRec(spec, r, patch){
+  Object.assign(r, patch);
+  try{ await col(spec.coll).doc(r.id).set({...r, pid, id:undefined}); }catch(e){}
+}
+
+function renderRecords(spec){
+  const list = spec.key==="chars"?chars:spec.key==="scenes"?scenes:cont;
+  $main.innerHTML='<h2>'+spec.title+'</h2><p class="lede">'+spec.lede+'</p>';
+
+  const bar=document.createElement('div'); bar.className='rechead';
+  const add=document.createElement('button'); add.className='b p'; add.textContent=spec.addLabel;
+  const cnt=document.createElement('span'); cnt.className='count';
+  cnt.textContent = list.length ? list.length+(list.length===1?' entry':' entries') : '';
+  add.onclick=async()=>{
+    add.disabled=true;
+    const id="r"+Date.now().toString(36), rec={id, pid, created:Date.now(), ord:list.length};
+    if(spec.key==="cont") rec.kind=CONT_SPEC.groups[0].fields[0].opts[0];
+    try{ await col(spec.coll).doc(id).set({...rec, id:undefined}); }
+    catch(e){ add.disabled=false; return; }
+    list.push(rec); openRec=id; renderNav(); render();
+  };
+  bar.append(add,cnt); $main.appendChild(bar);
+
+  if(!list.length){
+    const e=document.createElement('p'); e.className='recempty';
+    e.textContent='Nothing here yet. '+spec.addLabel+' to start.';
+    $main.appendChild(e); return;
+  }
+
+  list.forEach((r,idx)=>{
+    const {n,t,pc}=recPct(spec,r);
+    const card=document.createElement('div');
+    card.className='rec'+(pc===100?' full':(n?' part':''));
+
+    const top=document.createElement('button'); top.className='rectop';
+    top.setAttribute('aria-expanded', String(openRec===r.id));
+    const nm=document.createElement('span'); nm.className='recname';
+    nm.textContent=(spec.name(r)||'').trim()||spec.newLabel;
+    if(spec.resolvable && r.resolved){ nm.style.textDecoration='line-through'; nm.style.opacity='.6'; }
+    const sb=document.createElement('span'); sb.className='recsub'; sb.textContent=(spec.sub(r)||'');
+    const pcv=document.createElement('span'); pcv.className='recpct'; pcv.textContent=n+'/'+t;
+    top.append(nm,sb,pcv);
+    top.onclick=()=>{ openRec = openRec===r.id?null:r.id; render(); };
+    card.appendChild(top);
+
+    if(openRec===r.id){
+      const body=document.createElement('div'); body.className='recbody';
+      spec.groups.forEach(grp=>{
+        if(grp.g){ const h=document.createElement('p'); h.className='fgrp'; h.textContent=grp.g; body.appendChild(h); }
+        const inline = grp.fields.every(f=>f.t==='text'||f.t==='select');
+        const host = inline?Object.assign(document.createElement('div'),{className:'frow'}):body;
+        grp.fields.forEach(f=>{
+          const w=document.createElement('div'); w.className='f';
+          const lab=document.createElement('label'); lab.textContent=f.l;
+          const fid=spec.key+'_'+r.id+'_'+f.k; lab.setAttribute('for',fid);
+          let el;
+          if(f.t==='select'){
+            el=document.createElement('select');
+            f.opts.forEach(o=>{ const op=document.createElement('option'); op.value=o; op.textContent=o; el.appendChild(op); });
+            el.value=r[f.k]||f.opts[0];
+            el.onchange=async()=>{ await saveRec(spec,r,{[f.k]:el.value}); render(); };
+          } else if(f.t==='text'){
+            el=document.createElement('input'); el.type='text'; el.value=r[f.k]||'';
+            if(f.ph) el.placeholder=f.ph;
+          } else {
+            el=document.createElement('textarea'); el.value=r[f.k]||'';
+            if(f.ph) el.placeholder=f.ph;
+          }
+          el.id=fid;
+          if(f.t!=='select'){
+            let tm=null, last=el.value;
+            const push=async()=>{ if(el.value===last) return; last=el.value;
+              await saveRec(spec,r,{[f.k]:el.value}); renderNav();
+              nm.textContent=(spec.name(r)||'').trim()||spec.newLabel;
+              sb.textContent=(spec.sub(r)||'');
+              const q=recPct(spec,r); pcv.textContent=q.n+'/'+q.t;
+              card.className='rec'+(q.pc===100?' full':(q.n?' part':'')); };
+            el.oninput=()=>{ clearTimeout(tm); tm=setTimeout(push,900); };
+            el.onblur=()=>{ clearTimeout(tm); push(); };
+          }
+          w.append(lab,el); host.appendChild(w);
+        });
+        if(inline) body.appendChild(host);
+      });
+
+      if(spec.resolvable){
+        const row=document.createElement('label'); row.className='ck';
+        const cb=document.createElement('input'); cb.type='checkbox'; cb.checked=!!r.resolved;
+        cb.onchange=async()=>{ await saveRec(spec,r,{resolved:cb.checked}); renderNav(); render(); };
+        row.append(cb, document.createTextNode('Paid off / resolved'));
+        body.appendChild(row);
+      }
+
+      const foot=document.createElement('div'); foot.className='bar';
+      if(spec.ordered){
+        const up=document.createElement('button'); up.className='b'; up.textContent='Move up'; up.disabled=idx===0;
+        up.onclick=()=>reorder(spec,list,idx,-1);
+        const dn=document.createElement('button'); dn.className='b'; dn.textContent='Move down'; dn.disabled=idx===list.length-1;
+        dn.onclick=()=>reorder(spec,list,idx,1);
+        foot.append(up,dn);
+      }
+      const del=document.createElement('button'); del.className='del'; del.textContent='Delete';
+      del.onclick=()=>{
+        del.textContent='Delete for good?'; del.style.fontWeight='700';
+        del.onclick=async()=>{
+          try{ await col(spec.coll).doc(r.id).delete(); }catch(e){}
+          const i=list.indexOf(r); if(i>-1) list.splice(i,1);
+          openRec=null; renderNav(); render();
+        };
+      };
+      foot.appendChild(del);
+      body.appendChild(foot);
+      card.appendChild(body);
+    }
+    $main.appendChild(card);
+  });
+}
+
+async function reorder(spec, list, idx, dir){
+  const j=idx+dir; if(j<0||j>=list.length) return;
+  const a=list[idx], b=list[j]; list[idx]=b; list[j]=a;
+  for(let i=0;i<list.length;i++){ if(list[i].ord!==i) await saveRec(spec,list[i],{ord:i}); }
+  render();
+}
+
+
+// ---- Back up / restore (this browser only keeps one copy) -------------------
+if (window.__sc) {
+  $pexp.onclick = () => {
+    const blob = new Blob([JSON.stringify(window.__sc.dump(), null, 2)], {type:"application/json"});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    const t = (projects.find(p=>p.id===pid)||{}).title || 'storycraft';
+    a.download = t.replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'-').toLowerCase() + '-backup.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 4000);
+  };
+  $pimp.onclick = () => {
+    const inp = document.createElement('input'); inp.type='file'; inp.accept='application/json,.json';
+    inp.onchange = async () => {
+      const f = inp.files && inp.files[0]; if(!f) return;
+      try {
+        const o = JSON.parse(await f.text());
+        if(!o || typeof o !== 'object') throw new Error('bad file');
+        if(!confirm('Replace everything in this browser with the contents of '+f.name+'?')) return;
+        window.__sc.load(o);
+        location.reload();
+      } catch(e) { alert("That file could not be read as a Storycraft backup."); }
+    };
+    inp.click();
+  };
+} else {
+  $pexp.style.display='none'; $pimp.style.display='none';
+}
+
+boot().catch(()=>{ $main.innerHTML='<h2>Couldn\'t open the desk</h2><p class="lede">Reload the page. If it keeps happening, your stories are safe — nothing is stored in this page itself.</p>'; });
+</script>
+
+</body>
+</html>
