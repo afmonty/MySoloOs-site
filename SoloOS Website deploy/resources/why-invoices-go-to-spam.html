@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Why Your Invoices Go to Spam (And How to Fix It) | SoloOS</title>
+  <meta name="description" content="If clients say they never got your invoice, your email is probably failing authentication. A plain-English guide to SPF, DKIM and DMARC for solo business owners.">
+  <link rel="canonical" href="https://mysoloos.com/resources/why-invoices-go-to-spam">
+  <meta property="og:title" content="Why Your Invoices Go to Spam (And How to Fix It)">
+  <meta property="og:description" content="An invoice that lands in spam does not get paid. Here is what SPF, DKIM and DMARC actually do, and how to tell whether yours are set up.">
+  <meta property="og:url" content="https://mysoloos.com/resources/why-invoices-go-to-spam">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    *,*::before,*::after{box-sizing:border-box}body{margin:0;background:#FAF7F2;color:#1B2A4E;font-family:Inter,sans-serif;line-height:1.7}a{color:#1B2A4E}.top{background:#1B2A4E;padding:17px 24px}.top a{color:#C49A45;text-decoration:none;font-weight:700;letter-spacing:.12em;text-transform:uppercase;font-size:14px}.hero{background:#1B2A4E;color:#fff;padding:65px 22px 72px}.wrap{max-width:850px;margin:auto}.eyebrow{color:#C49A45;text-transform:uppercase;letter-spacing:.14em;font-size:11px;font-weight:700}h1,h2,h3{font-family:"Playfair Display",serif;line-height:1.16}h1{font-size:clamp(38px,7vw,66px);max-width:780px;margin:12px 0 18px}.hero p{color:rgba(255,255,255,.74);font-size:17px;max-width:700px}.content{padding:60px 22px 80px}.content h2{font-size:34px;margin-top:55px}.content h3{font-size:23px;margin-top:30px}.content p,.content li{color:#555;font-size:15px}.callout{background:#fff;border:1px solid #E8DFD0;border-left:4px solid #C49A45;border-radius:8px;padding:23px 25px;margin:30px 0}.note{background:#fff7e8;border:1px solid #ead7ad;border-radius:8px;padding:18px 20px;margin:24px 0;color:#5a4a2c}.formula{background:#1B2A4E;color:#fff;border-radius:10px;padding:24px;margin:26px 0;font-weight:700;text-align:center}.actions{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:45px}.card{background:#fff;border:1px solid #E8DFD0;border-radius:10px;padding:25px}.card p{font-size:13px}.btn{display:inline-block;background:#C49A45;color:#08152d;text-decoration:none;font-weight:700;border-radius:7px;padding:12px 17px;margin-top:8px}.secondary{background:#fff;border:1px solid #E8DFD0}.checklist li{margin-bottom:8px}footer{background:#111d37;color:rgba(255,255,255,.45);padding:25px;text-align:center;font-size:11px}footer a{color:rgba(255,255,255,.65)}@media(max-width:650px){.actions{grid-template-columns:1fr}.content{padding-top:42px}}
+  </style>
+  <!-- Google tag (gtag.js) -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=AW-18165329356"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+    gtag('config', 'AW-18165329356');
+  </script>
+</head>
+<body>
+  <header class="top"><div class="wrap"><a href="/">SoloOS</a></div></header>
+  <section class="hero">
+    <div class="wrap">
+      <p class="eyebrow">Getting Paid</p>
+      <h1>Why your invoices go to spam &mdash; and why that is a cash flow problem.</h1>
+      <p>&ldquo;I never got your invoice.&rdquo; Sometimes that is a stall. Often it is true, and the reason is that your email never proved it came from you.</p>
+    </div>
+  </section>
+  <main class="content"><article class="wrap">
+    <p>You send an invoice on the first. Nothing happens. You follow up on the fifteenth and the client says, honestly, that they never saw it. You resend. It arrives. They pay. You lost two weeks and spent some goodwill you did not need to spend.</p>
+    <p>Most solo owners file that under bad luck or a disorganized client. Frequently it is neither. It is that mail systems could not verify your message was really from your domain, so they quietly filed it where nobody looks.</p>
+
+    <div class="callout"><strong>The part that makes this a money problem:</strong> every other collections tactic assumes the invoice arrived. Reminder sequences, late fees, friendlier payment terms &mdash; none of it works on an invoice sitting in a spam folder. This is the step underneath all of them.</div>
+
+    <h2>What receiving mail servers are actually checking</h2>
+    <p>When your invoice arrives, the receiving system asks three questions in quick succession. Each one maps to a record that lives in your domain&rsquo;s DNS settings, not in your email program.</p>
+
+    <h3>SPF &mdash; is this server allowed to send for you?</h3>
+    <p>SPF is a published list of the mail servers permitted to send on behalf of your domain. If you send through a provider and that provider is not on your list, the message fails the first check. This is the one that breaks most often, because every new tool that sends mail for you &mdash; invoicing software, a scheduler, a newsletter platform &mdash; is another sender that may need to be accounted for.</p>
+
+    <h3>DKIM &mdash; was the message altered in transit?</h3>
+    <p>DKIM attaches a cryptographic signature to your outgoing mail. The receiver checks that signature against a key published in your DNS. If it matches, the message is intact and genuinely came from your domain. If the key was never published, there is nothing to check against.</p>
+
+    <h3>DMARC &mdash; what should happen when the first two fail?</h3>
+    <p>DMARC is the instruction you leave for receiving servers: if SPF and DKIM do not line up, should they deliver the message anyway, set it aside, or reject it outright? It also turns on reporting, which is the part most owners have never seen &mdash; you can find out who is sending mail using your domain name, including people who should not be.</p>
+
+    <div class="note"><strong>Worth sitting with:</strong> without DMARC, anyone can put your business name in the From field of an email. Your clients have no way to tell that message apart from a real one. The risk is not only that your invoices get filtered &mdash; it is that someone else&rsquo;s fake invoice does not.</div>
+
+    <h2>How to tell whether this is your problem</h2>
+    <p>You do not need tooling to get a first read. Any of these is a signal:</p>
+    <ul class="checklist">
+      <li>Clients tell you more than occasionally that an email never arrived.</li>
+      <li>Your mail reaches some clients reliably and others never.</li>
+      <li>Replies arrive but your original sends do not, or the reverse.</li>
+      <li>You added an invoicing or scheduling tool and delivery got worse afterwards.</li>
+      <li>You moved to a custom domain and never touched DNS again after the mailbox worked.</li>
+      <li>Someone has told you they received a strange email that appeared to come from your business.</li>
+    </ul>
+    <p>A faster check: send an invoice to an address of yours on a different provider than your own &mdash; a personal account on a different service &mdash; and see where it lands. Your own provider is the one most likely to trust you by default, so testing inside it proves very little.</p>
+
+    <h2>Why this gets skipped</h2>
+    <p>Three reasons, and none of them are carelessness.</p>
+    <p>It lives in DNS, which feels like it belongs to whoever sold you the domain. It produces no error message &mdash; failed mail does not bounce, it just arrives somewhere nobody checks. And it is invisible from your side: your sent folder looks identical whether the message was delivered to an inbox or filed as junk.</p>
+    <p>So it fails silently, in a place you do not look, with no symptom except clients who are slow to pay. That combination is why it can run for years.</p>
+
+    <h2>Fixing it</h2>
+    <p>The work is not large, but it is exacting. Each record has to list every service that legitimately sends mail for you, the syntax is unforgiving, and a DMARC policy set too strictly before the first two records are correct will stop your own mail from being delivered. The order matters: get SPF and DKIM right, confirm they are passing, and only then tighten DMARC.</p>
+    <p>If you want to do it yourself, start with your email provider&rsquo;s own documentation &mdash; they publish the exact values their service needs &mdash; and make changes one at a time so you can tell what caused what.</p>
+
+    <div class="actions">
+      <section class="card">
+        <h3>Have it set up for you</h3>
+        <p>Domain Email Protection Setup &mdash; an audit of your current records, the setup done properly in the right order, and monitoring afterwards so you find out if it breaks.</p>
+        <a class="btn" href="https://saroan.gumroad.com/l/domain-email-protection-setup?utm_source=seo&amp;utm_medium=organic&amp;utm_campaign=invoices_to_spam&amp;utm_content=article_card" rel="noopener">See the Setup - $149</a>
+      </section>
+      <section class="card secondary">
+        <h3>Chasing invoices already?</h3>
+        <p>Delivery is the first step. The next is a follow-up rhythm that does not let an account go quiet for ninety days.</p>
+        <a class="btn" href="/business-control-center/?utm_source=seo&amp;utm_medium=organic&amp;utm_campaign=invoices_to_spam&amp;utm_content=article_card">See the Control Center</a>
+      </section>
+    </div>
+  </article></main>
+  <footer>SoloOS &middot; Clearer numbers. Better decisions. &middot; <a href="/privacy.html">Privacy</a></footer>
+</body>
+</html>
